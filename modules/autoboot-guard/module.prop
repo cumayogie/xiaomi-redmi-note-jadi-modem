@@ -1,0 +1,6 @@
+id=autoboot-guard
+name=Auto Power-on Guard
+version=v1.2
+versionCode=3
+author=local
+description=Tiap boot: cek boot image masih berisi auto power-on (HP nyala sendiri saat dicolok). Kalau hilang (mis. tombol Install di Magisk ditekan), dipasang lagi otomatis dengan backup + verifikasi. Log: guard.log.

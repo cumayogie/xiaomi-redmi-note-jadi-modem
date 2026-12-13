@@ -1,0 +1,6 @@
+.cache/
+tools/
+backup/
+*.img
+*.apk
+*.zip

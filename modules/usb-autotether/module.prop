@@ -1,0 +1,6 @@
+id=usb-autotether
+name=USB Auto Tethering
+version=v1.4u
+versionCode=5
+author=local
+description=USB tethering otomatis tiap dicolok ke PC/router. Android 11+: IP tetap (HP 192.168.42.1, PC 192.168.42.2). Matikan modul di Magisk untuk jeda instan, atau buat file /sdcard/notether.

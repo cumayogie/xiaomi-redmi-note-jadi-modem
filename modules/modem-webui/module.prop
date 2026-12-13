@@ -1,0 +1,6 @@
+id=modem-webui
+name=Modem WebUI
+version=v1.6u
+versionCode=7
+author=local
+description=Panel web ala modem (port 80) untuk HP-jadi-modem: sinyal, band, mode jaringan, ganti IP, SMS, statistik kuota, baterai. Buka http://192.168.42.1/ dari PC (gateway USB tetap dari usb-autotether v1.3).

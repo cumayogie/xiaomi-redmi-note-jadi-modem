@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modem WebUI</title>
+<style>
+:root{
+  --bg:#0f1216;--panel:#171b21;--panel2:#1d222a;--line:#2a3039;--text:#e6e9ee;--mute:#8b94a3;
+  --acc:#3ea6ff;--ok:#3ecf8e;--warn:#f5b942;--bad:#f06363;--radius:10px;
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-size:14px}
+button,input,select{font:inherit;color:inherit}
+a{color:var(--acc)}
+.hidden{display:none!important}
+/* login */
+#login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+.login-card{width:100%;max-width:340px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:28px}
+.login-card h1{margin:0 0 4px;font-size:20px}
+.login-card p{margin:0 0 20px;color:var(--mute)}
+/* layout */
+#app{display:grid;grid-template-columns:210px 1fr;min-height:100vh}
+nav{background:var(--panel);border-right:1px solid var(--line);padding:16px 10px;position:sticky;top:0;height:100vh}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 10px 18px}
+.brand b{font-size:15px}.brand small{display:block;color:var(--mute);font-size:12px}
+.logo{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,var(--acc),#7b61ff);display:grid;place-items:center;font-weight:700}
+nav a{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:8px;color:var(--mute);text-decoration:none;cursor:pointer;margin-bottom:2px}
+nav a:hover{background:var(--panel2);color:var(--text)}
+nav a.on{background:rgba(62,166,255,.12);color:var(--acc)}
+nav svg{width:18px;height:18px;flex:none}
+main{padding:22px 26px;max-width:1200px;width:100%}
+header.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+header.top h2{margin:0;font-size:20px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;background:var(--panel2);border:1px solid var(--line);font-size:12px;color:var(--mute)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--mute)}
+.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
+.grid{display:grid;gap:14px}
+.g4{grid-template-columns:repeat(4,1fr)}.g3{grid-template-columns:repeat(3,1fr)}.g2{grid-template-columns:repeat(2,1fr)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+.card h3{margin:0 0 12px;font-size:13px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+.big{font-size:26px;font-weight:650;line-height:1.1}
+.sub{color:var(--mute);font-size:12px;margin-top:4px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:7px 14px}
+.kv dt{color:var(--mute)}.kv dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.kv dd .nw{white-space:nowrap}
+.tscroll{overflow-x:auto}.tscroll td,.tscroll th{white-space:nowrap}
+.bars{display:inline-flex;align-items:flex-end;gap:3px;height:26px}
+.bars i{width:6px;background:var(--line);border-radius:2px}
+.bars i.on{background:var(--ok)}
+.meter{margin-bottom:12px}
+.meter .row{display:flex;justify-content:space-between;margin-bottom:5px}
+.meter .row span:last-child{font-variant-numeric:tabular-nums}
+.track{height:7px;background:var(--panel2);border-radius:9px;overflow:hidden}
+.fill{height:100%;border-radius:9px;background:var(--acc);transition:width .4s}
+.q{font-size:11px;padding:1px 7px;border-radius:99px;margin-left:6px}
+.q.ok{background:rgba(62,207,142,.15);color:var(--ok)}.q.warn{background:rgba(245,185,66,.15);color:var(--warn)}.q.bad{background:rgba(240,99,99,.15);color:var(--bad)}
+canvas{width:100%;height:120px;display:block}
+.btn{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer}
+.btn:hover{border-color:var(--acc)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#04111f;font-weight:600}
+.btn.danger{color:var(--bad)}.btn.danger:hover{border-color:var(--bad)}
+.btn:disabled{opacity:.5;cursor:default}
+.row-act{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+input[type=text],input[type=password],input[type=number],select{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:9px 11px;outline:none}
+input:focus,select:focus{border-color:var(--acc)}
+label.f{display:block;margin-bottom:12px}label.f span{display:block;color:var(--mute);margin-bottom:5px;font-size:12px}
+.switch{position:relative;width:42px;height:24px;flex:none}
+.switch input{opacity:0;width:0;height:0}
+.switch i{position:absolute;inset:0;background:var(--line);border-radius:99px;cursor:pointer;transition:.2s}
+.switch i:before{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
+.switch input:checked+i{background:var(--ok)}.switch input:checked+i:before{transform:translateX(18px)}
+.setrow{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 0;border-bottom:1px solid var(--line)}
+.setrow:last-child{border-bottom:0}.setrow .t b{display:block;font-weight:600}.setrow .t small{color:var(--mute)}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+th{color:var(--mute);font-weight:500;font-size:12px}
+td.r,th.r{text-align:right}
+.sms{padding:12px 0;border-bottom:1px solid var(--line)}
+.sms:last-child{border-bottom:0}
+.sms .h{display:flex;justify-content:space-between;gap:8px;margin-bottom:4px}
+.sms .h b.unread:after{content:" •";color:var(--acc)}
+.sms .body{white-space:pre-wrap;color:#cfd5de;word-break:break-word}
+pre.log{background:#0b0d10;border:1px solid var(--line);border-radius:8px;padding:12px;max-height:420px;overflow:auto;font-size:12px;margin:0;white-space:pre-wrap}
+.banner{background:rgba(245,185,66,.1);border:1px solid rgba(245,185,66,.35);color:var(--warn);padding:10px 14px;border-radius:8px;margin-bottom:14px}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:10px 18px;border-radius:8px;opacity:0;transition:.25s;pointer-events:none;z-index:9}
+#toast.show{opacity:1}
+.err{color:var(--bad);min-height:18px;margin-top:8px;font-size:13px}
+.muted{color:var(--mute)}
+.ubar{display:flex;align-items:center;gap:8px}.ubar .track{flex:1}
+@media (max-width:980px){.g4{grid-template-columns:repeat(2,1fr)}.g3{grid-template-columns:1fr 1fr}}
+@media (max-width:720px){
+  #app{grid-template-columns:1fr}
+  nav{position:sticky;top:0;height:auto;display:flex;overflow-x:auto;padding:8px;gap:4px;z-index:5;border-right:0;border-bottom:1px solid var(--line)}
+  .brand{display:none}nav a{white-space:nowrap;margin:0}
+  main{padding:16px}.g4,.g3,.g2{grid-template-columns:1fr}
+}
+.bgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.bchk{display:flex;gap:10px;align-items:center;padding:9px 12px;border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.bchk input{width:auto;margin:0}.bchk small{color:var(--mute)}
+</style>
+</head>
+<body>
+
+<section id="login" class="hidden">
+  <form class="login-card" id="loginForm">
+    <div class="brand" style="padding:0 0 16px"><div class="logo">M</div><div><b>Modem WebUI</b><small id="lmodel">HP sebagai modem</small></div></div>
+    <h1>Masuk</h1>
+    <p>Masukkan password panel.</p>
+    <label class="f"><span>Password</span><input type="password" id="lpw" autocomplete="current-password" autofocus></label>
+    <button class="btn pri" style="width:100%" id="lbtn">Masuk</button>
+    <div class="err" id="lerr"></div>
+  </form>
+</section>
+
+<div id="app" class="hidden">
+  <nav>
+    <div class="brand"><div class="logo">M</div><div><b>Modem WebUI</b><small id="nmodel">—</small></div></div>
+    <a data-p="dash" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/></svg>Beranda</a>
+    <a data-p="conn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 20h.01M7 20v-4M12 20v-8M17 20V8M22 4v16"/></svg>Koneksi</a>
+    <a data-p="band" data-feat="band"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Monitor band</a>
+    <a data-p="stats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18M7 15l4-4 3 3 5-6"/></svg>Statistik</a>
+    <a data-p="sms"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>SMS<span id="smsBadge" class="q ok hidden"></span></a>
+    <a data-p="dev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Perangkat</a>
+    <a data-p="sys"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Sistem</a>
+  </nav>
+
+  <main>
+    <header class="top">
+      <h2 id="ptitle">Beranda</h2>
+      <div class="row-act">
+        <span class="pill"><span class="dot" id="hdot"></span><span id="hstate">Memuat…</span></span>
+        <span class="pill" id="hop">—</span>
+        <span class="pill"><span class="bars" id="hbars" style="height:14px"></span></span>
+      </div>
+    </header>
+    <div id="pwbanner" class="banner hidden">Password masih bawaan (<b>admin</b>). Ganti di menu <a data-go="sys">Sistem</a>.</div>
+
+    <!-- DASHBOARD -->
+    <section data-page="dash">
+      <div class="grid g4">
+        <div class="card"><h3>Sinyal</h3><div class="row-act"><span class="bars" id="dbars"></span><div><div class="big" id="drsrp">—</div><div class="sub">RSRP dBm</div></div></div></div>
+        <div class="card"><h3>Jaringan</h3><div class="big" id="dnet">—</div><div class="sub" id="dband">—</div></div>
+        <div class="card"><h3>Download</h3><div class="big" id="ddl">—</div><div class="sub" id="dul">Upload —</div></div>
+        <div class="card"><h3>Kuota terpakai</h3><div class="big" id="dtoday">—</div><div class="sub" id="dmonth">Bulan ini —</div></div>
+      </div>
+      <div class="grid g3" style="margin-top:14px">
+        <div class="card" style="grid-column:span 2"><h3>Lalu lintas (live)</h3><canvas id="chart"></canvas>
+          <div class="row-act sub" style="margin-top:8px"><span><span class="dot" style="display:inline-block;background:var(--acc)"></span> Download</span><span><span class="dot" style="display:inline-block;background:var(--ok)"></span> Upload</span></div></div>
+        <div class="card"><h3>Kualitas sinyal</h3><div id="meters"></div></div>
+      </div>
+      <div class="grid g3" style="margin-top:14px">
+        <div class="card"><h3>Internet</h3><dl class="kv" id="kvnet"></dl></div>
+        <div class="card"><h3>Seluler</h3><dl class="kv" id="kvcell"></dl></div>
+        <div class="card"><h3>Perangkat HP</h3><dl class="kv" id="kvdev"></dl></div>
+      </div>
+    </section>
+
+    <!-- CONNECTION -->
+    <section data-page="conn" class="hidden">
+      <div class="grid g2">
+        <div class="card"><h3>Koneksi data</h3>
+          <div class="setrow"><div class="t"><b>Data seluler</b><small>Nyalakan / matikan internet dari SIM data</small></div><label class="switch"><input type="checkbox" id="swData"><i></i></label></div>
+          <div class="setrow"><div class="t"><b>Roaming data</b><small id="roamNote">Izinkan internet saat SIM data di jaringan roaming (bisa ada biaya tambahan)</small></div><label class="switch"><input type="checkbox" id="swRoam"><i></i></label></div>
+          <div class="setrow"><div class="t"><b>Mode pesawat</b><small>Semua radio mati (USB tetap tersambung)</small></div><label class="switch"><input type="checkbox" id="swAir"><i></i></label></div>
+          <div class="setrow"><div class="t"><b>Sambung ulang (ganti IP)</b><small>Mode pesawat 4 detik lalu nyala lagi</small></div><button class="btn" id="bRecon">Sambung ulang</button></div>
+          <div class="setrow"><div class="t"><b>Restart radio modem</b><small>Kalau sinyal nyangkut / tidak dapat IP</small></div><button class="btn" id="bRmod">Restart</button></div>
+        </div>
+        <div class="card"><h3>Mode jaringan</h3>
+          <label class="f"><span>Jenis jaringan yang diizinkan (SIM data)</span>
+            <select id="selMode">
+              <option value="4g">4G saja (LTE only)</option>
+              <option value="43g">4G / 3G</option>
+              <option value="auto">Otomatis 4G / 3G / 2G</option>
+              <option value="3g">3G saja</option>
+              <option value="2g">2G saja</option>
+            </select></label>
+          <div class="row-act"><button class="btn pri" id="bMode">Terapkan</button><span class="muted" id="modeCur"></span></div>
+          <p class="sub" style="margin-top:14px">Saran untuk modem: <b>4G saja</b> supaya tidak turun ke 3G/2G saat sinyal jelek. Perubahan bisa memutus koneksi beberapa detik.</p>
+        </div>
+      </div>
+      <div class="card" data-feat="band" style="margin-top:14px"><div class="row-act" style="justify-content:space-between;margin-bottom:10px"><h3 style="margin:0">Kunci band LTE</h3><span class="muted" id="bandCur">Memuat…</span></div>
+        <div id="bandRev" class="banner hidden" style="margin:0 0 12px"></div>
+        <div class="bgrid" id="bandList"></div>
+        <div class="row-act" style="margin-top:14px"><button class="btn pri" id="bBand">Kunci band terpilih</button><button class="btn" id="bBandDef">Semua band (default)</button><span class="sub" id="bandNote"></span></div>
+        <p class="sub" style="margin-top:12px">Berlaku untuk SIM data, tetap terpasang setelah reboot. Saat diterapkan radio restart (internet putus ±10 detik). <b>Pengaman:</b> kalau 2 menit setelah dikunci internet tidak tersambung, otomatis kembali ke semua band. Tanda <b>ID</b> = band yang umum dipakai operator Indonesia.</p>
+      </div>
+      <div class="grid g2" style="margin-top:14px">
+        <div class="card"><h3>USB tethering</h3>
+          <div class="setrow"><div class="t"><b>Auto-tethering</b><small id="tetherNote">Watchdog modul usb-autotether menyalakan RNDIS tiap USB dicolok</small></div><label class="switch"><input type="checkbox" id="swTether"><i></i></label></div>
+          <dl class="kv" style="margin-top:12px" id="kvusb"></dl>
+        </div>
+        <div class="card"><h3>Kartu SIM</h3><table id="tblSims"><thead><tr><th>Slot</th><th>Operator</th><th>Jaringan</th><th>Status</th></tr></thead><tbody></tbody></table>
+          <div id="simRev" class="banner hidden" style="margin:12px 0 0"></div>
+          <label class="f" data-feat="sim" style="margin-top:14px"><span>SIM untuk data seluler</span><select id="selDataSim"><option>Memuat…</option></select></label>
+          <div class="row-act" data-feat="sim"><button class="btn pri" id="bDataSim">Pindahkan data</button><span class="sub" id="simNote"></span></div>
+          <p class="sub" data-feat="sim" style="margin-top:10px">Saat pindah, proses telepon di-restart dan internet putus <b>±2–4 menit</b> (NetBird ikut putus). Kalau SIM baru tidak bisa internet dalam ±4 menit, otomatis kembali ke SIM sebelumnya.</p>
+        </div>
+      </div>
+      <div class="grid g2" style="margin-top:14px">
+        <div class="card"><h3>Remote NetBird</h3>
+          <div class="row-act" style="margin-bottom:10px"><span class="pill"><span class="dot" id="nbDot"></span><span id="nbState">—</span></span></div>
+          <dl class="kv" id="kvnb"></dl>
+          <p class="sub" style="margin-top:12px">Dipakai untuk remote dari luar (ADB, scrcpy, panel ini). Always-on VPN membuat NetBird menyala sendiri setelah reboot.</p>
+        </div>
+        <div class="card"><h3>Internet watchdog</h3>
+          <div class="setrow"><div class="t"><b>Pemulihan otomatis</b><small id="wdNote">Internet putus → mode pesawat on/off → kalau masih gagal, reboot (maks 1×/jam)</small></div><label class="switch"><input type="checkbox" id="swWd"><i></i></label></div>
+          <dl class="kv" style="margin-top:12px" id="kvwd"></dl>
+          <div class="row-act" style="margin-top:12px"><button class="btn" data-log="watchdog">Lihat log watchdog</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BAND MONITOR -->
+    <section data-page="band" class="hidden">
+      <div class="grid g4" style="margin-bottom:14px">
+        <div class="card"><h3>Band sekarang</h3><div class="big" id="bnBand">—</div><div class="sub" id="bnFreq">—</div></div>
+        <div class="card"><h3>Sinyal</h3><div class="row-act"><span class="bars" id="bnBars"></span><div><div class="big" id="bnRsrp">—</div><div class="sub" id="bnQ">RSRP dBm</div></div></div></div>
+        <div class="card"><h3>Kecepatan (live)</h3><div class="big" id="bnDl">—</div><div class="sub" id="bnUl">Upload —</div></div>
+        <div class="card"><h3>Setelan band</h3><div class="big" id="bnLock" style="font-size:18px">—</div><div class="sub" id="bnLockSub"><a data-go="conn">Ubah di Koneksi</a></div></div>
+      </div>
+      <div class="card"><div class="row-act" style="justify-content:space-between;margin-bottom:10px"><h3 style="margin:0">Uji band</h3><span class="muted" id="btState">—</span></div>
+        <p class="sub" style="margin-top:0">Tiap band dikunci bergantian lalu diukur sinyal, ping, download dan upload-nya. Setelah selesai, setelan band dikembalikan seperti semula.
+          Internet putus-sambung selama uji (±1 menit per band) dan <b>remote NetBird ikut putus</b>, jadi pantau lewat USB/lokal. Pemakaian kuota hingga ±100 MB per band.</p>
+        <div class="bgrid" id="btBands"></div>
+        <div class="row-act" style="margin-top:14px"><button class="btn pri" id="bBtStart">Mulai uji</button><button class="btn danger hidden" id="bBtStop">Hentikan</button><span class="sub" id="btEta"></span></div>
+        <div id="btProg" class="hidden" style="margin-top:14px"><div class="row-act sub" style="justify-content:space-between"><span id="btStep">—</span><span id="btPct"></span></div><div class="track"><div class="fill" id="btBar" style="width:0%"></div></div></div>
+      </div>
+      <div class="card" style="margin-top:14px"><div class="row-act" style="justify-content:space-between;margin-bottom:6px"><h3 style="margin:0">Hasil uji terakhir</h3><span class="sub" id="btWhen"></span></div>
+        <div class="tscroll"><table id="tblBt"><thead><tr><th>Band</th><th class="r">RSRP</th><th class="r">SINR</th><th class="r">Ping</th><th class="r">Download</th><th class="r">Upload</th><th>Penilaian</th><th></th></tr></thead><tbody></tbody></table></div>
+        <div class="row-act" style="margin-top:14px"><button class="btn pri hidden" id="bBtBest">Kunci band terbaik</button><span class="sub" id="btBestNote"></span></div>
+      </div>
+      <div class="card" style="margin-top:14px"><div class="row-act" style="justify-content:space-between;margin-bottom:6px"><h3 style="margin:0">Riwayat pemakaian per band</h3>
+        <select id="selHist" style="width:auto"><option value="1">24 jam</option><option value="7" selected>7 hari</option></select></div>
+        <div class="tscroll"><table id="tblHist"><thead><tr><th>Band</th><th class="r">Lama terpakai</th><th class="r">RSRP rata²</th><th class="r">SINR rata²</th><th class="r">Puncak ↓</th><th class="r">Puncak ↑</th><th class="r">Rata² saat dipakai</th></tr></thead><tbody></tbody></table></div>
+        <p class="sub" style="margin-top:12px" id="histNote">Dicatat otomatis tiap menit dari band yang sedang dipakai. Kecepatan = lalu lintas sebenarnya, jadi angka puncak baru tinggi kalau sedang dipakai berat.</p>
+      </div>
+    </section>
+
+    <!-- STATS -->
+    <section data-page="stats" class="hidden">
+      <div class="grid g4">
+        <div class="card"><h3>Hari ini</h3><div class="big" id="sToday">—</div><div class="sub" id="sTodaySub"></div></div>
+        <div class="card"><h3>Bulan ini</h3><div class="big" id="sMonth">—</div><div class="sub" id="sMonthSub"></div></div>
+        <div class="card"><h3>Sesi ini (sejak boot)</h3><div class="big" id="sSess">—</div><div class="sub">Interface seluler aktif</div></div>
+        <div class="card"><h3>Ke klien USB</h3><div class="big" id="sLan">—</div><div class="sub">Total lewat USB tethering</div></div>
+      </div>
+      <div class="card" style="margin-top:14px"><h3>Pemakaian harian</h3>
+        <table id="tblUsage"><thead><tr><th>Tanggal</th><th class="r">Download</th><th class="r">Upload</th><th class="r">Total</th><th style="width:35%"></th></tr></thead><tbody></tbody></table>
+        <div class="row-act" style="margin-top:14px"><button class="btn danger" id="bUReset">Reset statistik</button><span class="sub">Dihitung dari semua interface seluler (ccmni*), dicatat tiap 30 detik.</span></div>
+      </div>
+    </section>
+
+    <!-- SMS -->
+    <section data-page="sms" class="hidden">
+      <div class="card"><div class="row-act" style="justify-content:space-between;margin-bottom:6px"><h3 style="margin:0">Kotak masuk</h3>
+        <div class="row-act"><button class="btn" id="bSmsRead">Tandai semua dibaca</button><button class="btn" id="bSmsRef">Muat ulang</button></div></div>
+        <div id="smsList" class="muted">Memuat…</div></div>
+    </section>
+
+    <!-- DEVICES -->
+    <section data-page="dev" class="hidden">
+      <div class="card"><h3>Perangkat tersambung</h3>
+        <table id="tblCli"><thead><tr><th>Alamat IP</th><th>MAC</th><th>Antarmuka</th><th>Status</th></tr></thead><tbody></tbody></table>
+        <p class="sub" style="margin-top:12px">Diambil dari tabel ARP HP (klien yang baru aktif).</p></div>
+    </section>
+
+    <!-- SYSTEM -->
+    <section data-page="sys" class="hidden">
+      <div class="grid g2">
+        <div class="card"><h3>Ganti password</h3>
+          <form id="pwForm">
+            <label class="f"><span>Password lama</span><input type="password" id="pwOld" autocomplete="current-password"></label>
+            <label class="f"><span>Password baru (min. 5 karakter)</span><input type="password" id="pwNew" autocomplete="new-password"></label>
+            <label class="f"><span>Ulangi password baru</span><input type="password" id="pwNew2" autocomplete="new-password"></label>
+            <button class="btn pri">Simpan</button><div class="err" id="pwErr"></div>
+          </form></div>
+        <div class="card"><h3>Pelindung baterai (acc)</h3>
+          <p class="sub" style="margin-top:0">HP dicolok terus 24 jam? Batasi pengisian supaya baterai tidak menggembung.</p>
+          <div class="grid g2"><label class="f"><span>Berhenti isi di (%)</span><input type="number" id="accP" min="10" max="100"></label>
+          <label class="f"><span>Lanjut isi di (%)</span><input type="number" id="accR" min="5" max="99"></label></div>
+          <div class="row-act"><button class="btn pri" id="bAcc">Simpan</button><span class="sub" id="accNote"></span></div>
+          <dl class="kv" style="margin-top:14px" id="kvbat"></dl>
+        </div>
+      </div>
+      <div class="card" style="margin-top:14px"><div class="row-act" style="justify-content:space-between;margin-bottom:10px"><h3 style="margin:0">Log</h3>
+        <div class="row-act"><select id="selLog" style="width:auto"><option value="tether">usb-autotether</option><option value="watchdog">internet watchdog</option><option value="webui">webui</option><option value="autoboot">auto power-on</option></select><button class="btn" id="bLog">Muat</button></div></div>
+        <pre class="log" id="logBox">—</pre></div>
+      <div class="card" style="margin-top:14px"><h3>Daya</h3>
+        <div class="row-act"><button class="btn danger" id="bReboot">Reboot HP</button><button class="btn" id="bLogout">Keluar</button></div></div>
+    </section>
+  </main>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+let token = localStorage.getItem('mw_token') || '';
+let st = null, prev = null, hist = [], timer = null, page = 'dash';
+
+async function api(a, params = {}, method = 'GET') {
+  const body = new URLSearchParams({a, ...params});
+  const opt = {method, headers: {'X-Auth': token}};
+  let url = 'cgi-bin/api';
+  if (method === 'POST') { opt.body = body; opt.headers['Content-Type'] = 'application/x-www-form-urlencoded'; }
+  else url += '?' + body;
+  const r = await fetch(url, opt);
+  if (r.status === 401) { logout(true); throw new Error('auth'); }
+  if (a === 'log') return r.text();
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.err || 'gagal');
+  return j;
+}
+const post = (a, p) => api(a, p, 'POST');
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600); }
+const fmtB = b => { if (b == null) return '—'; const u = ['B','KB','MB','GB','TB']; let i = 0; while (b >= 1024 && i < 4) { b /= 1024; i++; } return (i ? b.toFixed(b < 10 ? 2 : 1) : b) + ' ' + u[i]; };
+const fmtR = bps => { if (bps == null) return '—'; const m = bps * 8 / 1e6; return m >= 1 ? m.toFixed(1) + ' Mbps' : (m * 1000).toFixed(0) + ' kbps'; };
+const fmtUp = s => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + 'h ' : '') + h + 'j ' + m + 'm'; };
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const kv = (el, rows) => { $(el).innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v ?? '—'}</dd>`).join(''); };
+
+// LTE EARFCN -> band + DL frequency
+const BANDS = [[1,0,599,2110],[3,1200,1949,1805],[5,2400,2649,869],[7,2750,3449,2620],[8,3450,3799,925],[20,6150,6449,791],[28,9210,9659,758],[38,37750,38249,2570],[40,38650,39649,2300],[41,39650,41589,2496]];
+function bandOf(n) { for (const [b, lo, hi, f] of BANDS) if (n >= lo && n <= hi) return {b, mhz: (f + 0.1 * (n - lo)).toFixed(1)}; return null; }
+function grade(v, good, ok, fair) { if (v == null) return ['—', '']; return v >= good ? ['Sangat baik', 'ok'] : v >= ok ? ['Baik', 'ok'] : v >= fair ? ['Cukup', 'warn'] : ['Lemah', 'bad']; }
+function barsHtml(l, h = 26) { let s = ''; for (let i = 1; i <= 4; i++) s += `<i class="${i <= l ? 'on' : ''}" style="height:${h * (0.25 + 0.25 * i) / 1.25}px"></i>`; return s; }
+const DSTATE = {0: 'Terputus', 1: 'Menyambung…', 2: 'Tersambung', 3: 'Ditangguhkan'};
+
+function render() {
+  const s = st; if (!s) return;
+  // Hide what this phone does not support (band lock needs MediaTek, SIM switching needs 2 SIMs).
+  const ft = s.feat || {};
+  $$('[data-feat]').forEach(e => e.classList.toggle('hidden', ft[e.dataset.feat] === false));
+  if (page === 'band' && ft.band === false) { go('dash'); return; }
+  // rates
+  let dl = null, ul = null;
+  if (prev && s.time > prev.time && s.iface === prev.iface) {
+    const dt = s.time - prev.time; dl = Math.max(0, (s.rx - prev.rx) / dt); ul = Math.max(0, (s.tx - prev.tx) / dt);
+    hist.push([dl, ul]); if (hist.length > 60) hist.shift();
+  }
+  const lvl = s.level ?? 0, conn = s.dstate === 2 && !s.airplane;
+  $('#hdot').className = 'dot ' + (conn ? 'ok' : s.dstate === 1 ? 'warn' : 'bad');
+  $('#hstate').textContent = s.airplane ? 'Mode pesawat' : (DSTATE[s.dstate] || '—');
+  $('#hop').textContent = (s.op || '—') + ' · ' + (s.rat || '—');
+  $('#hbars').innerHTML = barsHtml(lvl, 14); $('#dbars').innerHTML = barsHtml(lvl);
+  $('#nmodel').textContent = s.model; $('#pwbanner').classList.toggle('hidden', !s.pwdefault);
+  const bd = s.earfcn != null ? bandOf(s.earfcn) : null;
+  const bandTxt = s.bands ? s.bands.split(',').map(b => 'B' + b).join(' + ') : bd ? 'B' + bd.b : '—';
+  $('#drsrp').textContent = s.rsrp ?? (s.gsm_rssi ?? '—');
+  $('#dnet').textContent = (s.rat === 'LTE' && s.ca ? 'LTE-A' : s.rat || '—');
+  $('#dband').textContent = `${s.op || ''} · ${bandTxt}${s.bw ? ' · ' + (s.bw.split(',').map(x => x / 1000).join('+')) + ' MHz' : ''}`;
+  // Rates need two status samples; until then say so instead of showing a dash.
+  const rateTxt = v => v == null ? (conn ? 'Mengukur…' : '—') : fmtR(v);
+  $('#ddl').textContent = rateTxt(dl); $('#dul').textContent = 'Upload ' + rateTxt(ul);
+  let cpuPct = null;
+  if (prev && prev.cpu && s.cpu && s.cpu[0] > prev.cpu[0]) cpuPct = Math.round(100 * (1 - (s.cpu[1] - prev.cpu[1]) / (s.cpu[0] - prev.cpu[0])));
+  $('#dtoday').textContent = fmtB(s.usage.today[0] + s.usage.today[1]);
+  $('#dmonth').textContent = 'Bulan ini ' + fmtB(s.usage.month[0] + s.usage.month[1]);
+  // meters
+  const m = [['RSRP', s.rsrp, 'dBm', -140, -44, grade(s.rsrp, -80, -90, -100)], ['RSRQ', s.rsrq, 'dB', -20, -3, grade(s.rsrq, -10, -15, -20)],
+             ['SINR', s.sinr, 'dB', -10, 30, grade(s.sinr, 20, 13, 0)]];
+  $('#meters').innerHTML = m.map(([n, v, u, lo, hi, [g, c]]) => {
+    const p = v == null ? 0 : Math.max(3, Math.min(100, (v - lo) / (hi - lo) * 100));
+    return `<div class="meter"><div class="row"><span>${n}<span class="q ${c}">${g}</span></span><span>${v ?? '—'} ${u}</span></div><div class="track"><div class="fill" style="width:${p}%;background:var(--${c || 'line'})"></div></div></div>`;
+  }).join('') + `<dl class="kv"><dt>CQI</dt><dd>${s.cqi ?? '—'}</dd><dt>Timing advance</dt><dd>${s.ta ?? '—'}${s.ta != null ? ' (~' + Math.round(s.ta * 78) + ' m)' : ''}</dd></dl>`;
+  const nb = s.nb || {}, wd = s.wd || {};
+  const nbTxt = !nb.installed ? 'Tidak terpasang' : nb.ip ? 'Tersambung · ' + esc(nb.ip) : nb.running ? 'Menyambung…' : 'Mati';
+  kv('#kvnet', [['Status', DSTATE[s.dstate]], ['IP WAN', esc(s.wan)], ['IPv6', `<span style="font-size:11px">${esc(s.wan6 || '—')}</span>`], ['Interface', s.iface], ['IP LAN (USB)', esc(s.lan)], ['Klien', s.clients.length], ['NetBird', nbTxt]]);
+  kv('#kvcell', [['Operator', esc(s.op)], ['Teknologi', s.rat + (s.ca ? ' (CA)' : '')], ['Band', bandTxt], ['EARFCN', s.earfcn ?? '—'], ['Frekuensi', bd ? bd.mhz + ' MHz' : '—'], ['Lebar pita', s.bw ? s.bw.split(',').map(x => x / 1000 + ' MHz').join(' + ') : '—'], ['PCI', s.pci ?? '—'], ['Roaming', s.roaming ? 'Ya' : 'Tidak']]);
+  const b = s.bat;
+  kv('#kvdev', [['Model', esc(s.model)], ['Android', s.android], ['Baterai', `${b.cap}% · ${esc(b.status)}`], ['Suhu baterai', (b.temp / 10).toFixed(1) + ' °C'], ['Suhu CPU', s.cpu_temp ? (s.cpu_temp / 1000).toFixed(0) + ' °C' : '—'], ['RAM bebas', fmtB(s.mem[1] * 1024) + ' / ' + fmtB(s.mem[0] * 1024)], ['Pemakaian CPU', cpuPct == null ? 'Mengukur…' : Math.max(0, cpuPct) + '%'], ['Uptime', fmtUp(s.uptime)]]);
+  drawChart();
+  // band monitor: live serving band
+  const lteNow = /LTE/.test(s.rat || '');
+  $('#bnBand').textContent = !conn ? (s.airplane ? 'Mode pesawat' : 'Tidak tersambung') : lteNow ? bandTxt + (s.ca ? ' (CA)' : '') : (s.rat || '—');
+  $('#bnFreq').textContent = lteNow && bd ? `${BANDINFO[bd.b] || ''} MHz · EARFCN ${s.earfcn} · ${bd.mhz} MHz${s.bw ? ' · lebar ' + s.bw.split(',').map(x => x / 1000).join('+') + ' MHz' : ''}${s.pci != null ? ' · PCI ' + s.pci : ''}` : `${s.op || ''}${!lteNow && conn ? ' · bukan 4G' : ''}`;
+  $('#bnBars').innerHTML = barsHtml(lvl);
+  $('#bnRsrp').textContent = s.rsrp ?? '—';
+  const [gq, gc] = grade(s.rsrp, -80, -90, -100);
+  $('#bnQ').innerHTML = `RSRP dBm · RSRQ ${s.rsrq ?? '—'} · SINR ${s.sinr ?? '—'}${s.rsrp != null ? ` <span class="q ${gc}">${gq}</span>` : ''}`;
+  $('#bnDl').textContent = rateTxt(dl); $('#bnUl').textContent = 'Upload ' + rateTxt(ul);
+  if (bandCfg) {
+    const on = bandsOf(bandCfg.low, bandCfg.high);
+    $('#bnLock').textContent = bandCfg.locked ? 'Terkunci: ' + on.map(b => 'B' + b).join(' + ') : 'Semua band (default)';
+  }
+  // connection page
+  if (!$('#swData')._busy) $('#swData').checked = s.dstate === 2 || s.dstate === 1;
+  if (!$('#swAir')._busy) $('#swAir').checked = s.airplane;
+  if (!$('#swTether')._busy) $('#swTether').checked = !s.tether_paused;
+  $('#swTether').disabled = !s.tether_mod;
+  if (!s.tether_mod) $('#tetherNote').textContent = 'Modul usb-autotether tidak terpasang';
+  kv('#kvusb', [['Mode USB', esc(s.usb)], ['Kabel USB', s.usb_online ? 'Tersambung' : 'Tidak'], ['IP gateway', esc(s.lan)], ['Lalu lintas USB', '↓ ' + fmtB(s.lan_tx) + ' · ↑ ' + fmtB(s.lan_rx)]]);
+  // NetBird
+  $('#nbDot').className = 'dot ' + (nb.ip ? 'ok' : nb.running ? 'warn' : 'bad');
+  $('#nbState').textContent = nbTxt;
+  kv('#kvnb', [['IP NetBird', nb.ip ? `<b>${esc(nb.ip)}</b>` : '—'], ['Interface', esc(nb.iface || '—')], ['Aplikasi', !nb.installed ? 'Tidak terpasang' : nb.running ? 'Berjalan' : 'Tidak berjalan'], ['Always-on VPN', nb.always_on ? 'Aktif' : '<span class="q warn">Mati</span>'],
+    ['Akses remote', nb.ip ? `<span style="font-size:12px"><span class="nw">adb connect ${esc(nb.ip)}:5555</span><br><span class="nw">http://${esc(nb.ip)}/</span></span>` : '—']]);
+  // Watchdog
+  if (!$('#swWd')._busy) $('#swWd').checked = wd.installed && !wd.paused;
+  $('#swWd').disabled = !wd.installed;
+  if (!wd.installed) $('#wdNote').textContent = 'Modul net-watchdog tidak terpasang';
+  kv('#kvwd', [['Status', !wd.installed ? '—' : wd.paused ? '<span class="q warn">Dijeda</span>' : wd.running ? '<span class="q ok">Memantau</span>' : '<span class="q bad">Tidak berjalan</span>'],
+    ['Hari ini', `${wd.fails_today ?? 0}× cek gagal · ${wd.toggles_today ?? 0}× mode pesawat · ${wd.reboots_today ?? 0}× reboot`],
+    ['Kejadian terakhir', `<span style="font-size:12px">${esc(wd.last || '—')}</span>`]]);
+  $('#tblSims tbody').innerHTML = s.sims.map(x => `<tr><td>SIM ${x.slot + 1}</td><td>${esc(x.op || '—')}${x.data ? ' <span class="q ok">data</span>' : ''}</td><td>${esc(x.rat)}</td><td>${esc(x.reg)}</td></tr>`).join('');
+  // stats
+  $('#sToday').textContent = fmtB(s.usage.today[0] + s.usage.today[1]); $('#sTodaySub').textContent = `↓ ${fmtB(s.usage.today[0])} · ↑ ${fmtB(s.usage.today[1])}`;
+  $('#sMonth').textContent = fmtB(s.usage.month[0] + s.usage.month[1]); $('#sMonthSub').textContent = `↓ ${fmtB(s.usage.month[0])} · ↑ ${fmtB(s.usage.month[1])}`;
+  $('#sSess').textContent = fmtB(s.rx + s.tx); $('#sLan').textContent = fmtB(s.lan_rx + s.lan_tx);
+  // devices
+  $('#tblCli tbody').innerHTML = s.clients.length ? s.clients.map(c => `<tr><td>${esc(c.ip)}</td><td>${esc(c.mac)}</td><td>${esc(c.dev)}</td><td>${esc(c.state)}</td></tr>`).join('') : '<tr><td colspan="4" class="muted">Tidak ada</td></tr>';
+  kv('#kvbat', [['Kapasitas', b.cap + '%'], ['Status', esc(b.status)], ['Arus', (b.cur / 1000).toFixed(0) + ' mA'], ['Tegangan', (b.volt / 1e6).toFixed(2) + ' V'], ['Suhu', (b.temp / 10).toFixed(1) + ' °C']]);
+}
+
+function drawChart() {
+  const c = $('#chart'), dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (!w) return;
+  c.width = w * dpr; c.height = h * dpr; const g = c.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, w, h);
+  const max = Math.max(125000, ...hist.flat()) * 1.15, n = 60, css = getComputedStyle(document.documentElement);
+  g.strokeStyle = css.getPropertyValue('--line'); g.lineWidth = 1; g.fillStyle = css.getPropertyValue('--mute'); g.font = '11px system-ui';
+  for (let i = 1; i <= 3; i++) { const y = h - h * i / 4; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); g.fillText(fmtR(max * i / 4), 4, y - 3); }
+  [[0, '--acc'], [1, '--ok']].forEach(([k, col]) => {
+    if (hist.length < 2) return;
+    g.beginPath(); hist.forEach((p, i) => { const x = w - (hist.length - 1 - i) * w / (n - 1), y = h - p[k] / max * h; i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.strokeStyle = css.getPropertyValue(col); g.lineWidth = 2; g.stroke();
+  });
+}
+
+async function poll() {
+  clearTimeout(timer);
+  try { const s = await api('status'); prev = st; st = s; render(); }
+  catch (e) { if (e.message !== 'auth') { $('#hdot').className = 'dot bad'; $('#hstate').textContent = 'HP tidak terjangkau'; } }
+  if (token) timer = setTimeout(poll, document.hidden ? 10000 : 3000);
+}
+
+async function loadMode() {
+  try { const j = await api('netmode_get'); const t = j.types;
+    const has = k => t.split('|').includes(k), lte = has('LTE'), g3 = has('UMTS') || has('HSPA'), g2 = has('GSM') || has('EDGE');
+    const m = lte && g3 && g2 ? 'auto' : lte && g3 ? '43g' : lte ? '4g' : g3 ? '3g' : g2 ? '2g' : '';
+    if (m) $('#selMode').value = m; $('#modeCur').textContent = 'SIM ' + (j.slot + 1) + ' · aktif: ' + ($('#selMode').selectedOptions[0]?.text || t);
+  } catch (e) {}
+}
+const BANDINFO = {1: '2100', 2: '1900', 3: '1800', 4: '1700 AWS', 5: '850', 7: '2600', 8: '900', 20: '800', 28: '700', 38: '2600 TDD', 40: '2300 TDD', 41: '2500 TDD'};
+const ID_BANDS = [1, 3, 5, 8, 28, 40];
+let bandCfg = null;
+const bandsOf = (low, high) => { const r = []; for (let i = 0; i < 32; i++) { if ((low >>> i) & 1) r.push(i + 1); if ((high >>> i) & 1) r.push(i + 33); } return r.sort((a, b) => a - b); };
+function renderBand() {
+  const j = bandCfg; if (!j) return;
+  const sup = bandsOf(j.def_low, j.def_high), on = new Set(bandsOf(j.low, j.high));
+  const bd = st && st.earfcn != null ? bandOf(st.earfcn) : null, cur = bd ? bd.b : null;
+  $('#bandList').innerHTML = sup.map(b => `<label class="bchk"><input type="checkbox" value="${b}"${on.has(b) ? ' checked' : ''}><span><b>B${b}</b>${cur === b ? ' <span class="q ok">aktif</span>' : ''}<br><small>${BANDINFO[b] || ''} MHz${ID_BANDS.includes(b) ? ' · ID' : ''}</small></span></label>`).join('');
+  $('#bandCur').textContent = 'SIM ' + (j.slot + 1) + ' · ' + (j.locked ? 'Terkunci: ' + [...on].map(b => 'B' + b).join(' + ') : 'Semua band (default)');
+  $('#bandRev').textContent = j.reverted || ''; $('#bandRev').classList.toggle('hidden', !j.reverted);
+}
+async function loadBand() { try { bandCfg = await api('band_get'); renderBand(); } catch (e) { $('#bandCur').textContent = 'Gagal membaca band: ' + e.message; } }
+const maskOf = sel => { let low = 0, high = 0; sel.forEach(b => { if (b <= 32) low = (low | (1 << (b - 1))) >>> 0; else high = (high | (1 << (b - 33))) >>> 0; }); return {low, high}; };
+let bt = null, btTimer = null;
+const sigGrade = r => r.rsrp == null ? ['—', ''] : grade(r.rsrp, -80, -90, -100);
+function btVerdict(r, best) {
+  if (!r.ok) return `<span class="q bad">${{tidak_ada_sinyal: 'Tidak ada sinyal', koneksi_putus: 'Sinyal ada, data putus', modem_menolak: 'Modem menolak'}[r.note] || 'Gagal'}</span>`;
+  const [g, c] = sigGrade(r);
+  return (r.band === best ? '<span class="q ok">Terbaik</span> ' : '') + `<span class="q ${c}">Sinyal ${g.toLowerCase()}</span>`;
+}
+async function loadBandTest() {
+  if (!bandCfg) { try { bandCfg = await api('band_get'); } catch (e) {} }
+  // During a test the phone may be briefly unreachable (radio restarts drop NetBird): keep retrying.
+  try { bt = await api('band_test'); } catch (e) { clearTimeout(btTimer); if (token && page === 'band' && e.message !== 'auth') btTimer = setTimeout(loadBandTest, 5000); return; }
+  // band choices (keep the user's ticks once drawn)
+  if (bandCfg && !$('#btBands').children.length) {
+    const sup = bandsOf(bandCfg.def_low, bandCfg.def_high);
+    $('#btBands').innerHTML = sup.map(b => `<label class="bchk"><input type="checkbox" value="${b}"${ID_BANDS.includes(b) ? ' checked' : ''}><span><b>B${b}</b><br><small>${BANDINFO[b] || ''} MHz${ID_BANDS.includes(b) ? ' · ID' : ''}</small></span></label>`).join('');
+    $('#btBands').onchange = btEta; btEta();
+  }
+  const run = bt.running, total = bt.bands ? bt.bands.trim().split(/\s+/).length : 0, done = bt.results.length;
+  $('#bBtStart').classList.toggle('hidden', run); $('#bBtStop').classList.toggle('hidden', !run);
+  $$('#btBands input').forEach(i => i.disabled = run);
+  $('#btProg').classList.toggle('hidden', !run);
+  $('#btState').textContent = run ? 'Sedang menguji…' : bt.status === 'done' ? 'Selesai' : bt.status === 'cancelled' ? 'Dihentikan' : 'Belum pernah diuji';
+  if (run) { const pct = total ? Math.round(done / total * 100) : 0; $('#btStep').textContent = bt.step || '…'; $('#btPct').textContent = `${done}/${total} band`; $('#btBar').style.width = Math.max(3, pct) + '%'; }
+  const ok = bt.results.filter(r => r.ok), best = ok.length ? ok.reduce((a, b) => (b.dl > a.dl ? b : a)).band : null;
+  const rows = [...bt.results].sort((a, b) => (b.ok - a.ok) || ((b.dl || 0) - (a.dl || 0)));
+  $('#tblBt tbody').innerHTML = rows.length ? rows.map(r => `<tr><td><b>B${r.band}</b> <span class="sub">${BANDINFO[r.band] || ''}</span></td><td class="r">${r.rsrp ?? '—'}</td><td class="r">${r.sinr ?? '—'}</td>
+    <td class="r">${r.ping != null ? Math.round(r.ping) + ' ms' : '—'}${r.loss ? ` <span class="q warn">${r.loss}% loss</span>` : ''}</td><td class="r"><b>${r.ok ? r.dl.toFixed(1) + ' Mbps' : '—'}</b></td><td class="r">${r.ok ? r.ul.toFixed(1) + ' Mbps' : '—'}</td>
+    <td>${btVerdict(r, best)}</td><td>${r.ok && !run ? `<button class="btn" style="padding:2px 9px" data-lock="${r.band}">Kunci</button>` : ''}</td></tr>`).join('')
+    : `<tr><td colspan="8" class="muted">${run ? 'Menunggu hasil band pertama…' : 'Belum ada hasil. Pilih band lalu klik Mulai uji.'}</td></tr>`;
+  $('#btWhen').textContent = bt.finished ? new Date(bt.finished * 1000).toLocaleString('id-ID') : bt.started && run ? 'mulai ' + new Date(bt.started * 1000).toLocaleTimeString('id-ID') : '';
+  // best + runner-up as backup, so a single band dropping out doesn't kill the connection
+  const top = ok.filter(r => r.dl > 0).sort((a, b) => b.dl - a.dl).slice(0, 2).map(r => r.band);
+  $('#bBtBest').classList.toggle('hidden', run || !top.length); $('#bBtBest').dataset.bands = top.join(',');
+  $('#bBtBest').textContent = 'Kunci ' + top.map(b => 'B' + b).join(' + ');
+  $('#btBestNote').textContent = top.length > 1 ? `Band tercepat + cadangan, supaya tidak putus kalau B${top[0]} hilang.` : '';
+  clearTimeout(btTimer); if (run && page === 'band') btTimer = setTimeout(loadBandTest, 3000);
+}
+function btEta() { const n = $$('#btBands input:checked').length; $('#btEta').textContent = n ? `${n} band · perkiraan ±${Math.ceil(n * 1.1)} menit` : 'Pilih band'; }
+async function loadHist() {
+  try { const j = await api('band_hist', {d: $('#selHist').value});
+    const rows = j.bands.sort((a, b) => b.min - a.min);
+    const dur = m => m >= 60 ? Math.floor(m / 60) + 'j ' + (m % 60) + 'm' : m + 'm';
+    $('#tblHist tbody').innerHTML = rows.length ? rows.map(r => `<tr><td><b>${r.band ? 'B' + r.band : 'Non-LTE'}</b> <span class="sub">${BANDINFO[r.band] || ''}</span></td><td class="r">${dur(r.min)} <span class="sub">(${Math.round(r.min / Math.max(1, j.total) * 100)}%)</span></td>
+      <td class="r">${r.rsrp ?? '—'}</td><td class="r">${r.sinr ?? '—'}</td><td class="r">${r.peak_dl.toFixed(1)} Mbps</td><td class="r">${r.peak_ul.toFixed(1)} Mbps</td><td class="r">${r.busy_dl != null ? r.busy_dl.toFixed(1) + ' Mbps' : '—'}</td></tr>`).join('')
+      : '<tr><td colspan="7" class="muted">Belum ada data (tercatat tiap menit)</td></tr>';
+    $('#histNote').innerHTML = `Dicatat otomatis tiap menit dari band yang sedang dipakai${j.offline ? ` · <b>${dur(j.offline)}</b> tanpa koneksi data` : ''}. Kecepatan = lalu lintas sebenarnya, jadi angka puncak baru tinggi kalau sedang dipakai berat.`;
+  } catch (e) {}
+}
+let simCfg = null, simTimer = null;
+async function loadSim() {
+  clearTimeout(simTimer);
+  try { simCfg = await api('sim_get'); }
+  catch (e) { if (token && page === 'conn' && e.message !== 'auth') simTimer = setTimeout(loadSim, 8000); return; }   // unreachable mid-switch
+  const sel = $('#selDataSim'), j = simCfg;
+  if (!sel._touched) sel.innerHTML = j.sims.sort((a, b) => a.slot - b.slot).map(x => `<option value="${x.sub}"${x.sub === j.cur ? ' selected' : ''}>SIM ${x.slot + 1} · ${esc(x.name)}${x.sub === j.cur ? ' (aktif)' : ''}</option>`).join('');
+  $('#bDataSim').disabled = j.switching;
+  const cs = j.sims.find(x => x.sub === j.cur);
+  if (!$('#swRoam')._busy) $('#swRoam').checked = j.roam;
+  $('#roamNote').textContent = `Izinkan internet saat ${cs ? 'SIM ' + (cs.slot + 1) + ' (' + cs.name + ')' : 'SIM data'} di jaringan roaming (bisa ada biaya tambahan)` + (st && st.roaming ? ' · sedang roaming' : '');
+  $('#simNote').textContent = j.switching ? 'Sedang memindahkan SIM data… tunggu ±2–4 menit' : '';
+  $('#simRev').textContent = j.reverted || ''; $('#simRev').classList.toggle('hidden', !j.reverted);
+  if (j.switching && page === 'conn') simTimer = setTimeout(loadSim, 5000);
+}
+$('#selDataSim').onchange = () => { $('#selDataSim')._touched = true; };
+$('#bDataSim').onclick = e => {
+  const sub = +$('#selDataSim').value, s = simCfg && simCfg.sims.find(x => x.sub === sub);
+  if (!s) return;
+  if (simCfg.cur === sub) { toast('SIM itu sudah dipakai untuk data'); return; }
+  if (!confirm(`Pindahkan data seluler ke SIM ${s.slot + 1} (${s.name})?\nInternet & NetBird putus ±2–4 menit. Kalau SIM ${s.slot + 1} tidak bisa internet, otomatis kembali.`)) return;
+  act(e.target, async () => { await post('sim_set', {sub}); $('#selDataSim')._touched = false; setTimeout(loadSim, 2000); }, 'Memindahkan SIM data…');
+};
+async function loadUsage() {
+  try { const j = await api('usage'); const mx = Math.max(1, ...j.days.map(d => d.rx + d.tx));
+    $('#tblUsage tbody').innerHTML = j.days.length ? j.days.map(d => `<tr><td>${d.d}</td><td class="r">${fmtB(d.rx)}</td><td class="r">${fmtB(d.tx)}</td><td class="r"><b>${fmtB(d.rx + d.tx)}</b></td><td><div class="track"><div class="fill" style="width:${(d.rx + d.tx) / mx * 100}%"></div></div></td></tr>`).join('') : '<tr><td colspan="5" class="muted">Belum ada data (tercatat tiap 30 detik)</td></tr>';
+  } catch (e) {}
+}
+async function loadSms() {
+  try { const j = await api('sms'); const un = j.msgs.filter(m => !m.read).length;
+    $('#smsBadge').textContent = un; $('#smsBadge').classList.toggle('hidden', !un);
+    $('#smsList').innerHTML = j.msgs.length ? j.msgs.map(m => `<div class="sms"><div class="h"><b class="${m.read ? '' : 'unread'}">${esc(m.from)}</b><span class="row-act"><span class="sub">${new Date(m.date).toLocaleString('id-ID')}</span><button class="btn danger" style="padding:2px 9px" data-del="${m.id}">Hapus</button></span></div><div class="body">${esc(m.body).replace(/\\n/g, '\n')}</div></div>`).join('') : 'Kotak masuk kosong';
+    $('#smsList').classList.toggle('muted', !j.msgs.length);
+  } catch (e) { $('#smsList').textContent = 'Gagal memuat SMS: ' + e.message; }
+}
+async function loadAcc() {
+  try { const j = await api('acc_get');
+    if (!j.has) { $('#accNote').textContent = 'acc tidak terpasang'; $('#bAcc').disabled = true; return; }
+    $('#accP').value = j.pause; $('#accR').value = j.resume; $('#accNote').textContent = `Sekarang: berhenti ${j.pause}%, lanjut ${j.resume}%`;
+  } catch (e) {}
+}
+async function loadLog() { try { $('#logBox').textContent = (await api('log', {f: $('#selLog').value})) || '(kosong)'; const b = $('#logBox'); b.scrollTop = b.scrollHeight; } catch (e) {} }
+
+const TITLES = {dash: 'Beranda', conn: 'Koneksi', band: 'Monitor band', stats: 'Statistik', sms: 'SMS', dev: 'Perangkat', sys: 'Sistem'};
+function go(p) {
+  page = p; location.hash = p;
+  $$('nav a').forEach(a => a.classList.toggle('on', a.dataset.p === p));
+  $$('section[data-page]').forEach(s => s.classList.toggle('hidden', s.dataset.page !== p));
+  $('#ptitle').textContent = TITLES[p];
+  if (p === 'conn') { loadMode(); if (!st || (st.feat || {}).band !== false) loadBand(); loadSim(); }
+  if (p === 'band') { bandCfg = null; loadBandTest(); loadHist(); if (st) render(); } if (p === 'stats') loadUsage(); if (p === 'sms') loadSms(); if (p === 'sys') { loadAcc(); loadLog(); }
+  if (p === 'dash') setTimeout(drawChart, 0);
+}
+$$('nav a').forEach(a => a.onclick = () => go(a.dataset.p));
+document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); });
+
+function showApp() { $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); go(TITLES[location.hash.slice(1)] ? location.hash.slice(1) : 'dash'); poll(); loadSms(); }
+function logout(expired) {
+  if (token && !expired) api('logout').catch(() => {});
+  token = ''; localStorage.removeItem('mw_token'); clearTimeout(timer);
+  $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); $('#lpw').value = ''; $('#lpw').focus();
+  if (expired) $('#lerr').textContent = 'Sesi berakhir, silakan masuk lagi.';
+}
+$('#loginForm').onsubmit = async e => {
+  e.preventDefault(); $('#lbtn').disabled = true; $('#lerr').textContent = '';
+  try { const j = await api('login', {p: $('#lpw').value}, 'POST'); token = j.token; localStorage.setItem('mw_token', token); showApp(); }
+  catch (err) { $('#lerr').textContent = err.message === 'auth' ? 'Gagal' : err.message; }
+  $('#lbtn').disabled = false;
+};
+
+async function act(btn, fn, okMsg) { btn.disabled = true; try { await fn(); if (okMsg) toast(okMsg); } catch (e) { if (e.message !== 'auth') toast('Gagal: ' + e.message); } btn.disabled = false; setTimeout(poll, 1500); }
+function sw(el, fn) { el.onchange = async () => { el._busy = true; el.disabled = true; try { await fn(el.checked); toast('Diterapkan'); } catch (e) { el.checked = !el.checked; toast('Gagal: ' + e.message); } el.disabled = false; setTimeout(() => { el._busy = false; poll(); }, 4000); }; }
+sw($('#swData'), on => post('data', {v: on ? 'on' : 'off'}));
+sw($('#swAir'), on => { if (on && !confirm('Mode pesawat memutus internet sampai dimatikan lagi. Lanjut?')) throw new Error('dibatalkan'); return post('airplane', {v: on ? 'on' : 'off'}); });
+sw($('#swTether'), on => post('tether', {v: on ? 'resume' : 'pause'}));
+sw($('#swWd'), on => post('watchdog', {v: on ? 'resume' : 'pause'}));
+sw($('#swRoam'), on => { if (on && !confirm('Nyalakan roaming data? Kalau SIM terhubung ke jaringan roaming, pemakaian bisa kena biaya tambahan.')) throw new Error('dibatalkan'); return post('roaming', {v: on ? 'on' : 'off'}).then(() => setTimeout(loadSim, 1500)); });
+document.addEventListener('click', e => { const l = e.target.closest('[data-log]'); if (l) { go('sys'); $('#selLog').value = l.dataset.log; loadLog(); } });
+$('#bRecon').onclick = e => act(e.target, () => post('reconnect'), 'Menyambung ulang… internet putus ±10 detik');
+$('#bRmod').onclick = e => confirm('Restart radio modem? Internet putus ±20 detik.') && act(e.target, () => post('restart_modem'), 'Radio direstart');
+$('#bMode').onclick = e => act(e.target, async () => { await post('netmode_set', {m: $('#selMode').value}); setTimeout(loadMode, 1500); }, 'Mode jaringan diterapkan');
+$('#bBand').onclick = e => {
+  const sel = $$('#bandList input:checked').map(i => +i.value);
+  if (!sel.length) { toast('Pilih minimal 1 band'); return; }
+  const {low, high} = maskOf(sel);
+  if (!confirm(`Kunci ke ${sel.map(b => 'B' + b).join(' + ')}?\nInternet putus ±10 detik. Kalau 2 menit tidak tersambung, otomatis kembali ke semua band.`)) return;
+  act(e.target, async () => { await post('band_set', {low, high}); setTimeout(loadBand, 12000); }, 'Band dikunci, radio restart…');
+};
+$('#bBandDef').onclick = e => confirm('Kembalikan ke semua band? Internet putus ±10 detik.') && act(e.target, async () => { await post('band_default'); setTimeout(loadBand, 12000); }, 'Kembali ke semua band, radio restart…');
+$('#bBtStart').onclick = e => {
+  const sel = $$('#btBands input:checked').map(i => i.value);
+  if (!sel.length) { toast('Pilih minimal 1 band'); return; }
+  if (!confirm(`Uji ${sel.length} band (±${Math.ceil(sel.length * 1.1)} menit)?\nInternet & remote NetBird putus-sambung selama uji. Setelan band dikembalikan setelah selesai.`)) return;
+  act(e.target, async () => { await post('band_test_start', {bands: sel.join(' ')}); setTimeout(loadBandTest, 1000); }, 'Uji band dimulai');
+};
+$('#bBtStop').onclick = e => confirm('Hentikan uji band? Setelan band akan dikembalikan.') && act(e.target, async () => { await post('band_test_stop'); setTimeout(loadBandTest, 2000); }, 'Menghentikan…');
+function lockBands(list) {
+  const {low, high} = maskOf(list);
+  if (!confirm(`Kunci ke ${list.map(b => 'B' + b).join(' + ')}?\nInternet putus ±10 detik. Kalau 2 menit tidak tersambung, otomatis kembali ke semua band.`)) return;
+  post('band_set', {low, high}).then(() => { toast('Band dikunci, radio restart…'); bandCfg = null; }).catch(e => toast('Gagal: ' + e.message));
+}
+$('#tblBt').onclick = e => { const b = e.target.dataset.lock; if (b) lockBands([+b]); };
+$('#bBtBest').onclick = e => lockBands(e.target.dataset.bands.split(',').map(Number));
+$('#selHist').onchange = loadHist;
+$('#bUReset').onclick = e => confirm('Hapus semua riwayat pemakaian?') && act(e.target, async () => { await post('usage_reset'); loadUsage(); }, 'Statistik direset');
+$('#bSmsRef').onclick = loadSms;
+$('#bSmsRead').onclick = e => act(e.target, async () => { await post('sms_read'); loadSms(); });
+$('#smsList').onclick = e => { const id = e.target.dataset.del; if (id && confirm('Hapus SMS ini?')) act(e.target, async () => { await post('sms_del', {id}); loadSms(); }, 'SMS dihapus'); };
+$('#bAcc').onclick = e => act(e.target, async () => { await post('acc_set', {pause: $('#accP').value, resume: $('#accR').value}); loadAcc(); }, 'Batas pengisian disimpan');
+$('#bLog').onclick = loadLog; $('#selLog').onchange = loadLog;
+$('#bReboot').onclick = e => confirm('Reboot HP sekarang? Internet putus ±1 menit.') && act(e.target, () => post('reboot'), 'HP sedang reboot…');
+$('#bLogout').onclick = () => logout(false);
+$('#pwForm').onsubmit = async e => {
+  e.preventDefault(); $('#pwErr').textContent = '';
+  if ($('#pwNew').value !== $('#pwNew2').value) { $('#pwErr').textContent = 'Password baru tidak sama'; return; }
+  try { await post('passwd', {old: $('#pwOld').value, new: $('#pwNew').value}); toast('Password diganti'); e.target.reset(); poll(); }
+  catch (err) { $('#pwErr').textContent = err.message; }
+};
+window.addEventListener('resize', drawChart);
+window.addEventListener('hashchange', () => { const p = location.hash.slice(1); if (token && TITLES[p] && p !== page) go(p); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && token) poll(); });
+
+if (token) showApp(); else logout(true), $('#lerr').textContent = '';
+</script>
+</body>
+</html>

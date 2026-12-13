@@ -1,0 +1,10 @@
+# Scripts that run on Android must keep LF line endings.
+*.sh   text eol=lf
+*.rc   text eol=lf
+*.awk  text eol=lf
+*.prop text eol=lf
+*.txt  text eol=lf
+modules/modem-webui/www/cgi-bin/api text eol=lf
+*.ps1  text eol=crlf
+*.cmd  text eol=crlf
+*.bat  text eol=crlf

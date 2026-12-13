@@ -1,0 +1,4 @@
+# Auto power-on: when the phone is booted into off-mode charging (charger plugged in while off),
+# wait until the battery has a safe minimum, then reboot into Android. Normal boots never trigger "on charger".
+on charger
+    exec_background u:r:magisk:s0 0 0 -- /system/bin/sh ${MAGISKTMP}/autoboot.sh

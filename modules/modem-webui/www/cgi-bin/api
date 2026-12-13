@@ -1,0 +1,350 @@
+#!/system/bin/sh
+# Modem WebUI API (CGI, runs as root under busybox httpd).
+# GET/POST /cgi-bin/api?a=<action>  -- every action except login needs header X-Auth: <token>.
+BB=/data/adb/magisk/busybox
+export PATH=/system/bin:/system/xbin:/vendor/bin:$PATH
+DATA=/data/adb/modem-webui
+RUN=/dev/modem-webui
+TETHER_MOD=/data/adb/modules/usb-autotether
+WD_MOD=/data/adb/modules/net-watchdog
+WD_PAUSE=/sdcard/nowatchdog
+NB_PKG=io.netbird.client
+BANDLOCK=/data/adb/modules/modem-webui/bandlock.sh
+BANDTEST=/data/adb/modules/modem-webui/bandtest.sh
+SIMSWITCH=/data/adb/modules/modem-webui/simswitch.sh
+NETMODE=/data/adb/modules/modem-webui/netmode.sh
+mkdir -p "$DATA" "$RUN"
+
+# ---------- helpers ----------
+out() { printf 'Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n%s\n' "$1"; exit 0; }
+fail() { out "{\"ok\":0,\"err\":\"$1\"}"; }
+esc() { printf '%s' "$1" | $BB sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | $BB tr -d '\000-\037'; }
+rd() { cat "$1" 2>/dev/null; }
+
+# Parameters: query string + urlencoded POST body.
+BODY=""
+if [ "$REQUEST_METHOD" = "POST" ] && [ -n "$CONTENT_LENGTH" ]; then
+  BODY=$($BB head -c "$CONTENT_LENGTH")
+fi
+PARAMS="$QUERY_STRING&$BODY"
+param() {
+  v=$(printf '%s' "$PARAMS" | $BB tr '&' '\n' | $BB grep -m1 "^$1=" | $BB cut -d= -f2-)
+  $BB httpd -d "$(printf '%s' "$v" | $BB tr '+' ' ')"
+}
+A=$(param a)
+
+hashpw() { printf '%s' "modemwebui:$1" | $BB sha256sum | $BB cut -d' ' -f1; }
+[ -s "$DATA/passwd" ] || hashpw admin > "$DATA/passwd"
+
+auth() {
+  t="$HTTP_X_AUTH"
+  [ -n "$t" ] && [ ${#t} -ge 16 ] && $BB grep -qx "$t" "$DATA/tokens" 2>/dev/null && return 0
+  printf 'Status: 401 Unauthorized\r\n'; fail auth
+}
+
+# Which telephony phone (slot) carries mobile data.
+data_slot() {
+  c="$RUN/slot"
+  if [ -s "$c" ] && [ $(( $($BB date +%s) - $($BB stat -c %Y "$c") )) -lt 120 ]; then cat "$c"; return; fi
+  sub=$(sh "$SIMSWITCH" list 2>/dev/null | $BB awk '$1 == "cur" { print $2; exit }')   # real default-data sub
+  s=$(content query --uri content://telephony/siminfo --projection sim_id --where "_id=$sub" 2>/dev/null | $BB sed -n 's/.*sim_id=\([0-9]*\).*/\1/p' | $BB head -1)
+  [ -z "$s" ] && s=0
+  echo "$s" > "$c"; echo "$s"
+}
+
+# USB tethering interface (rndis0 on most phones; usb0 / ncm0 on some).
+lan_if() {
+  for i in rndis0 usb0 ncm0; do ip -4 addr show "$i" 2>/dev/null | $BB grep -q 'inet ' && { echo "$i"; return; }; done
+  echo rndis0
+}
+
+# What this phone supports (the UI hides the rest).
+#   band   : LTE band lock / band test need the MediaTek AT socket
+#   netmode: always (Android 12+ via cmd phone, older via settings + phone restart)
+#   sim    : data-SIM switching needs 2 active SIMs
+feat_json() {
+  bd=false; [ -S /dev/socket/rild-atci ] && bd=true
+  n=$(content query --uri content://telephony/siminfo --projection sim_id 2>/dev/null | $BB grep -c 'sim_id=[0-9]')
+  sm=false; [ "${n:-0}" -ge 2 ] && sm=true
+  printf '"feat":{"band":%s,"netmode":true,"sim":%s},' "$bd" "$sm"
+}
+
+# CPU temperature in milli-degrees: MediaTek AP sensor, else the first CPU-ish thermal zone.
+cpu_temp() {
+  for z in /sys/class/thermal/thermal_zone*; do [ "$(rd $z/type)" = mtktsAP ] && { rd $z/temp; return; }; done
+  for z in /sys/class/thermal/thermal_zone*; do
+    case "$(rd $z/type)" in cpu*|*cpu-*|cpuss*|apc*|soc_thermal|tsens_tz_sensor*) t=$(rd $z/temp); [ "${t:-0}" -gt 1000 ] && { echo "$t"; return; } ;; esac
+  done
+}
+
+# ---------- status ----------
+radio_json() {
+  dumpsys telephony.registry 2>/dev/null | $BB awk '
+  function gv(s, k,   r) { if (match(s, k "=[^] ,}]*")) { r = substr(s, RSTART + length(k) + 1, RLENGTH - length(k) - 1); return r } return "" }
+  function q(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); return "\"" s "\"" }
+  function num(s) { if (s == "" || s == "2147483647" || s == "-2147483648") return "null"; return s + 0 }
+  /Phone Id=/ { p = $0; sub(/.*Phone Id=/, "", p); p = p + 0; if (p > maxp) maxp = p; seen[p] = 1 }
+  /mServiceState=/ { ss[p] = $0 }
+  /mSignalStrength=/ { sg[p] = $0 }
+  /mDataConnectionState=/ { v = $0; sub(/.*=/, "", v); ds[p] = v + 0 }
+  /mPhysicalChannelConfigs=/ { pc[p] = $0 }
+  END {
+    a = -1
+    for (i = 0; i <= maxp; i++) if (ds[i] == 2) { a = i; break }
+    if (a < 0) for (i = 0; i <= maxp; i++) if (ss[i] ~ /mDataRegState=0/) { a = i; break }
+    if (a < 0) a = 0
+    s = ss[a]; g = sg[a]
+    rat = gv(s, "getRilDataRadioTechnology"); sub(/^[0-9]*\(/, "", rat); sub(/\)$/, "", rat)
+    reg = gv(s, "mDataRegState"); sub(/^[0-9]*\(/, "", reg); sub(/\)$/, "", reg)
+    bw = s; if (match(bw, /mCellBandwidths=\[[0-9, ]*\]/)) { bw = substr(bw, RSTART + 17, RLENGTH - 18) } else bw = ""
+    lte = g; if (match(lte, /mLte=[^,]*/)) lte = substr(lte, RSTART, RLENGTH); else lte = ""
+    gsm = g; if (match(gsm, /mGsm=[^,]*/)) gsm = substr(gsm, RSTART, RLENGTH); else gsm = ""
+    wc = g; if (match(wc, /mWcdma=[^,]*/)) wc = substr(wc, RSTART, RLENGTH); else wc = ""
+    lvl = gv(lte, "level"); if (lvl == "" || lvl == "0") { lvl = gv(gsm, "mLevel") }
+    bands = ""; pci = ""; x = pc[a]
+    while (match(x, /mBand=[0-9]+/)) { bands = bands (bands == "" ? "" : ",") substr(x, RSTART + 6, RLENGTH - 6); x = substr(x, RSTART + RLENGTH) }
+    pci = gv(pc[a], "mPhysicalCellId")
+    printf "\"phone\":%d,\"op\":%s,\"rat\":%s,\"reg\":%s,\"dstate\":%d,", a, q(gv(s, "mOperatorAlphaShort")), q(rat), q(reg), ds[a] + 0
+    printf "\"earfcn\":%s,\"bw\":%s,\"bands\":%s,\"pci\":%s,\"ca\":%s,", num(gv(s, "mChannelNumber")), q(bw), q(bands), num(pci), (s ~ /isUsingCarrierAggregation=true/ ? "true" : "false")
+    printf "\"roaming\":%s,", (s ~ /roamingType=(DOMESTIC|INTERNATIONAL|UNKNOWN_ROAMING)/ ? "true" : "false")
+    printf "\"rsrp\":%s,\"rsrq\":%s,\"sinr\":%s,\"rssi\":%s,\"cqi\":%s,\"ta\":%s,\"level\":%s,", num(gv(lte, "rsrp")), num(gv(lte, "rsrq")), num(gv(lte, "rssnr")), num(gv(lte, "rssi")), num(gv(lte, "cqi")), num(gv(lte, "ta")), num(lvl)
+    printf "\"gsm_rssi\":%s,\"rscp\":%s,\"ecno\":%s,", num(gv(gsm, "rssi")), num(gv(wc, "rscp")), num(gv(wc, "ecno"))
+    printf "\"sims\":["
+    for (i = 0; i <= maxp; i++) {
+      s2 = ss[i]; r2 = gv(s2, "getRilVoiceRadioTechnology"); sub(/^[0-9]*\(/, "", r2); sub(/\)$/, "", r2)
+      v2 = gv(s2, "mVoiceRegState"); sub(/^[0-9]*\(/, "", v2); sub(/\)$/, "", v2)
+      printf "%s{\"slot\":%d,\"op\":%s,\"rat\":%s,\"reg\":%s,\"data\":%s}", (i ? "," : ""), i, q(gv(s2, "mOperatorAlphaShort")), q(r2), q(v2), (i == a ? "true" : "false")
+    }
+    printf "],"
+  }'
+}
+
+usage_totals() {
+  # prints: today_rx today_tx month_rx month_tx
+  d=$($BB date +%F); m=$($BB date +%Y-%m)
+  { rd "$DATA/usage/$d" | $BB awk '{print "T", $1, $2}'; cat "$DATA/usage/$m"-* 2>/dev/null | $BB awk '{print "M", $1, $2}'; } |
+    $BB awk '$1=="T"{tr+=$2;tt+=$3} $1=="M"{mr+=$2;mt+=$3} END{printf "%.0f %.0f %.0f %.0f", tr, tt, mr, mt}'
+}
+
+# NetBird VPN: app installed/running, always-on, tunnel IP (first IPv4 on a tun* interface).
+netbird_json() {
+  inst=false; [ -n "$(pm path $NB_PKG 2>/dev/null)" ] && inst=true
+  run=false; pidof $NB_PKG >/dev/null 2>&1 && run=true
+  aon=false; [ "$(settings get secure always_on_vpn_app 2>/dev/null)" = "$NB_PKG" ] && aon=true
+  nbif=""; nbip=""
+  for i in $(ls /sys/class/net 2>/dev/null | $BB grep '^tun'); do
+    a=$(ip -4 addr show "$i" 2>/dev/null | $BB awk '/inet /{sub(/\/.*/,"",$2); print $2; exit}')
+    [ -n "$a" ] && { nbif=$i; nbip=$a; break; }
+  done
+  printf '"nb":{"installed":%s,"running":%s,"always_on":%s,"iface":"%s","ip":"%s"},' "$inst" "$run" "$aon" "$nbif" "$nbip"
+}
+
+# Internet watchdog module: state + today's recovery counters + last log line.
+watchdog_json() {
+  mod=false; [ -d "$WD_MOD" ] && mod=true
+  run=false; pgrep -f 'modules/net-watchdog/service.sh' >/dev/null 2>&1 && run=true
+  pz=false; { [ -e "$WD_PAUSE" ] || [ -e "$WD_MOD/disable" ]; } && pz=true
+  L="$WD_MOD/watchdog.log"; d=$($BB date +%F)
+  tg=$($BB grep -c "^$d .*airplane mode ON" "$L" 2>/dev/null); rb=$($BB grep -c "^$d .*REBOOT" "$L" 2>/dev/null)
+  fl=$($BB grep -c "^$d .*check failed" "$L" 2>/dev/null)
+  last=$($BB grep -v 'service start' "$L" 2>/dev/null | $BB tail -n 1)
+  printf '"wd":{"installed":%s,"running":%s,"paused":%s,"fails_today":%s,"toggles_today":%s,"reboots_today":%s,"last":"%s"},' \
+    "$mod" "$run" "$pz" "${fl:-0}" "${tg:-0}" "${rb:-0}" "$(esc "$last")"
+}
+
+status() {
+  up=$(ip route get 1.1.1.1 2>/dev/null | $BB sed -n 's/.* dev \([^ ]*\).*/\1/p' | $BB head -1)
+  wan=""; [ -n "$up" ] && wan=$(ip -4 addr show "$up" 2>/dev/null | $BB awk '/inet /{sub(/\/.*/,"",$2); print $2; exit}')
+  wan6=""; [ -n "$up" ] && wan6=$(ip -6 addr show "$up" scope global 2>/dev/null | $BB awk '/inet6 /{sub(/\/.*/,"",$2); print $2; exit}')
+  LIF=$(lan_if)
+  lan=$(ip -4 addr show "$LIF" 2>/dev/null | $BB awk '/inet /{sub(/\/.*/,"",$2); print $2; exit}')
+  urx=0; utx=0
+  if [ -n "$up" ]; then urx=$(rd /sys/class/net/$up/statistics/rx_bytes); utx=$(rd /sys/class/net/$up/statistics/tx_bytes); fi
+  clients=$(ip -4 neigh 2>/dev/null | $BB awk '$3 ~ /^(rndis|usb|ncm|ap|swlan|softap)/ && $0 !~ /FAILED|INCOMPLETE/ { st=$NF; printf "%s{\"ip\":\"%s\",\"dev\":\"%s\",\"mac\":\"%s\",\"state\":\"%s\"}", (n++ ? "," : ""), $1, $3, $5, st }')
+  B=/sys/class/power_supply/battery
+  cput=$(cpu_temp)
+  memt=$($BB awk '/MemTotal/{print $2}' /proc/meminfo); mema=$($BB awk '/MemAvailable/{print $2}' /proc/meminfo)
+  set -- $(usage_totals)
+  paused=false; { [ -e /sdcard/notether ] || [ -e "$TETHER_MOD/disable" ]; } && paused=true
+  tmod=false; [ -d "$TETHER_MOD" ] && tmod=true
+  pwdef=false; [ "$(rd $DATA/passwd)" = "$(hashpw admin)" ] && pwdef=true
+  model=$(getprop ro.product.marketname); [ -z "$model" ] && model=$(getprop ro.product.model)
+  out "{\"ok\":1,$(radio_json)$(netbird_json)$(watchdog_json)$(feat_json)\"iface\":\"$up\",\"wan\":\"$wan\",\"wan6\":\"$wan6\",\"lan\":\"$lan\",\"lan_if\":\"$LIF\",\"rx\":${urx:-0},\"tx\":${utx:-0},\
+\"lan_rx\":$(rd /sys/class/net/$LIF/statistics/rx_bytes || echo 0),\"lan_tx\":$(rd /sys/class/net/$LIF/statistics/tx_bytes || echo 0),\
+\"clients\":[$clients],\"airplane\":$([ "$(settings get global airplane_mode_on)" = 1 ] && echo true || echo false),\
+\"usb\":\"$(getprop sys.usb.config)\",\"usb_online\":$([ "$(rd /sys/class/power_supply/usb/online)" = 1 ] && echo true || echo false),\
+\"tether_paused\":$paused,\"tether_mod\":$tmod,\
+\"bat\":{\"cap\":$(rd $B/capacity || echo 0),\"temp\":$(rd $B/temp || echo 0),\"status\":\"$(rd $B/status)\",\"cur\":$(rd $B/current_now || echo 0),\"volt\":$(rd $B/voltage_now || echo 0)},\
+\"cpu_temp\":${cput:-0},\"load\":\"$($BB cut -d' ' -f1-3 /proc/loadavg)\",\"cpu\":[$($BB awk '/^cpu /{t=0; for(i=2;i<=NF;i++) t+=$i; printf "%.0f,%.0f", t, $5+$6; exit}' /proc/stat)],\"uptime\":$($BB cut -d. -f1 /proc/uptime),\
+\"mem\":[${memt:-0},${mema:-0}],\"usage\":{\"today\":[$1,$2],\"month\":[$3,$4]},\"time\":$($BB date +%s),\
+\"model\":\"$(esc "$model")\",\"android\":\"$(getprop ro.build.version.release)\",\"pwdefault\":$pwdef}"
+}
+
+# Local CLI use by service.sh / bandtest.sh (httpd always sets REQUEST_METHOD, so this is not reachable over HTTP).
+if [ -z "$REQUEST_METHOD" ] && [ "$1" = radio ]; then printf '{%s"t":%s}\n' "$(radio_json)" "$($BB date +%s)"; exit 0; fi
+
+# ---------- actions ----------
+bg() { $BB setsid sh -c "$1" </dev/null >/dev/null 2>&1 & }
+
+case "$A" in
+  login)
+    if [ "$(hashpw "$(param p)")" = "$(rd $DATA/passwd)" ]; then
+      t=$($BB head -c 32 /dev/urandom | $BB sha256sum | $BB cut -c1-40)
+      { rd "$DATA/tokens" | $BB tail -n 9; echo "$t"; } > "$DATA/tokens.new" && mv "$DATA/tokens.new" "$DATA/tokens"
+      chmod 600 "$DATA/tokens" "$DATA/passwd"
+      out "{\"ok\":1,\"token\":\"$t\"}"
+    fi
+    sleep 2; fail "Password salah" ;;
+esac
+
+auth
+
+case "$A" in
+  status) status ;;
+  logout) $BB grep -vx "$HTTP_X_AUTH" "$DATA/tokens" > "$DATA/tokens.new"; mv "$DATA/tokens.new" "$DATA/tokens"; out '{"ok":1}' ;;
+  passwd)
+    [ "$(hashpw "$(param old)")" = "$(rd $DATA/passwd)" ] || { sleep 1; fail "Password lama salah"; }
+    n=$(param new); [ ${#n} -ge 5 ] || fail "Password baru minimal 5 karakter"
+    hashpw "$n" > "$DATA/passwd"; echo "$HTTP_X_AUTH" > "$DATA/tokens"; out '{"ok":1}' ;;
+  data)
+    case "$(param v)" in on) svc data enable ;; off) svc data disable ;; *) fail "v?" ;; esac
+    out '{"ok":1}' ;;
+  airplane)
+    case "$(param v)" in on) cmd connectivity airplane-mode enable ;; off) cmd connectivity airplane-mode disable ;; *) fail "v?" ;; esac
+    out '{"ok":1}' ;;
+  reconnect)
+    bg "cmd connectivity airplane-mode enable; sleep 4; cmd connectivity airplane-mode disable"
+    out '{"ok":1}' ;;
+  restart_modem) bg "cmd phone restart-modem"; out '{"ok":1}' ;;
+  netmode_get)
+    s=$(data_slot)
+    out "{\"ok\":1,\"slot\":$s,\"types\":\"$(esc "$(sh "$NETMODE" get "$s" 2>&1 | $BB head -1)")\"}" ;;
+  netmode_set)
+    # netmode.sh also stores it where Android reads it at boot, so the choice survives reboot / SIM switch.
+    r=$(sh "$NETMODE" set "$(data_slot)" "$(param m)" 2>&1 | $BB tail -n 1)
+    case "$r" in OK*) ;; *) fail "$(esc "$r")" ;; esac
+    out "{\"ok\":1,\"msg\":\"$(esc "${r#OK }")\"}" ;;
+  band_get)
+    set -- $(sh "$BANDLOCK" get)
+    [ $# -eq 5 ] || fail "Modem tidak menjawab"
+    lk=false; [ -s "$DATA/bandlock" ] && lk=true
+    lo=$3; hi=$4; sl=$5; set -- $(sh "$BANDLOCK" defaults)
+    out "{\"ok\":1,\"slot\":$sl,\"low\":$lo,\"high\":$hi,\"def_low\":${1:-0},\"def_high\":${2:-0},\"locked\":$lk,\"reverted\":\"$(esc "$(rd "$DATA/bandlock.reverted")")\"}" ;;
+  band_set)
+    r=$(sh "$BANDLOCK" set "$(param low)" "$(param high)" 2>&1 | $BB tail -n 1)
+    [ "$r" = OK ] || fail "$(esc "$r")"
+    out '{"ok":1}' ;;
+  band_default)
+    r=$(sh "$BANDLOCK" default 2>&1 | $BB tail -n 1)
+    [ "$r" = OK ] || fail "$(esc "$r")"
+    out '{"ok":1}' ;;
+  sim_get)
+    cur=0; list=""
+    while read -r a b c; do
+      [ "$a" = cur ] && { cur=$b; continue; }
+      list="$list${list:+,}{\"sub\":$a,\"slot\":$b,\"name\":\"$(esc "$c")\"}"
+    done <<EOF
+$(sh "$SIMSWITCH" list)
+EOF
+    roam=$(settings get global "data_roaming$cur" 2>/dev/null)
+    out "{\"ok\":1,\"cur\":$cur,\"roam\":$([ "$roam" = 1 ] && echo true || echo false),\"sims\":[$list],\"switching\":$([ "$(sh "$SIMSWITCH" running)" = yes ] && echo true || echo false),\"reverted\":\"$(esc "$(rd "$DATA/simswitch.reverted")")\"}" ;;
+  roaming)
+    # Data roaming for the current data SIM: the per-sub global setting (watched by telephony) + the siminfo column.
+    case "$(param v)" in on) v=1 ;; off) v=0 ;; *) fail "v?" ;; esac
+    sub=$(sh "$SIMSWITCH" list | $BB awk '$1 == "cur" { print $2 }')
+    case "$sub" in ''|*[!0-9]*) fail "SIM data tidak ditemukan" ;; esac
+    settings put global "data_roaming$sub" "$v"
+    content update --uri content://telephony/siminfo --bind data_roaming:i:"$v" --where "_id=$sub" >/dev/null 2>&1
+    [ "$(settings get global "data_roaming$sub")" = "$v" ] || fail "Gagal menyimpan"
+    out '{"ok":1}' ;;
+  sim_set)
+    r=$(sh "$SIMSWITCH" set "$(param sub)" 2>&1 | $BB tail -n 1)
+    [ "$r" = OK ] || fail "$(esc "$r")"
+    out '{"ok":1}' ;;
+  band_test_start)
+    r=$(sh "$BANDTEST" start "$(param bands)" 2>&1 | $BB tail -n 1)
+    [ "$r" = OK ] || fail "$(esc "$r")"
+    out '{"ok":1}' ;;
+  band_test_stop)
+    r=$(sh "$BANDTEST" stop 2>&1 | $BB tail -n 1)
+    [ "$r" = OK ] || fail "$(esc "$r")"
+    out '{"ok":1}' ;;
+  band_test)
+    T=$DATA/bandtest
+    res=$(rd "$T/results" | $BB awk 'function v(x) { return x == "-" || x == "" ? "null" : x }
+      NF >= 12 { printf "%s{\"band\":%s,\"ok\":%s,\"earfcn\":%s,\"attach\":%s,\"rsrp\":%s,\"rsrq\":%s,\"sinr\":%s,\"ping\":%s,\"loss\":%s,\"dl\":%s,\"ul\":%s,\"note\":\"%s\"}",
+        (n++ ? "," : ""), $1, ($2 == 1 ? "true" : "false"), v($3), v($4), v($5), v($6), v($7), v($8), v($9), v($10), v($11), $12 }')
+    p=$(rd /dev/modem-webui/bandtest.pid); run=false
+    [ -n "$p" ] && $BB tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | $BB grep -q 'bandtest.sh _run' && run=true
+    out "{\"ok\":1,\"running\":$run,\"status\":\"$(esc "$(rd "$T/status")")\",\"step\":\"$(esc "$(rd "$T/step")")\",\"bands\":\"$(esc "$(rd "$T/bands")")\",\
+\"started\":$(rd "$T/started" || echo 0),\"finished\":$(rd "$T/finished" || echo 0),\"results\":[$res]}" ;;
+  band_hist)
+    d=$(param d); case "$d" in ''|*[!0-9]*) d=7 ;; esac
+    since=$(( $($BB date +%s) - d * 86400 ))
+    rows=$(rd "$DATA/bandhist" | $BB awk -v since="$since" -f /data/adb/modules/modem-webui/bandhist.awk)
+    out "{\"ok\":1,\"days\":$d,\"bands\":[$(echo "$rows" | $BB cut -d'|' -f1)],\"total\":$(echo "$rows" | $BB cut -d'|' -f2),\"offline\":$(echo "$rows" | $BB cut -d'|' -f3)}" ;;
+  tether)
+    case "$(param v)" in
+      pause) touch /sdcard/notether ;;
+      resume) rm -f /sdcard/notether "$TETHER_MOD/disable" ;;
+      *) fail "v?" ;;
+    esac
+    out '{"ok":1}' ;;
+  watchdog)
+    case "$(param v)" in
+      pause) touch "$WD_PAUSE" ;;
+      resume) rm -f "$WD_PAUSE" "$WD_MOD/disable" ;;
+      *) fail "v?" ;;
+    esac
+    out '{"ok":1}' ;;
+  log)
+    case "$(param f)" in
+      tether) f="$TETHER_MOD/tether.log" ;;
+      watchdog) f="$WD_MOD/watchdog.log" ;;
+      webui) f="$DATA/webui.log" ;;
+      autoboot)
+        # Auto power-on: events written in charger mode + the guard's per-boot boot-image check.
+        printf 'Content-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\n\r\n'
+        echo "== Auto power-on (HP mati + dicolok -> nyala sendiri)"
+        echo "   (jam di sini dari mode charger, bisa selisih ~1 jam karena zona waktu belum dimuat)"
+        $BB tail -n 60 /cache/autoboot.log 2>/dev/null || echo "(belum pernah terjadi, atau HP ini tidak punya /cache)"
+        echo; echo "== Pengecekan boot image (autoboot-guard)"
+        $BB tail -n 30 /data/adb/modules/autoboot-guard/guard.log 2>/dev/null || echo "(modul autoboot-guard belum terpasang)"
+        exit 0 ;;
+      *) fail "f?" ;;
+    esac
+    printf 'Content-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\n\r\n'
+    $BB tail -n 200 "$f" 2>/dev/null; exit 0 ;;
+  usage)
+    rows=$(ls "$DATA/usage" 2>/dev/null | $BB grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' | $BB sort -r | $BB head -n 62 |
+      while read d; do set -- $(rd "$DATA/usage/$d"); printf '{"d":"%s","rx":%s,"tx":%s},' "$d" "${1:-0}" "${2:-0}"; done)
+    out "{\"ok\":1,\"days\":[${rows%,}]}" ;;
+  usage_reset) rm -rf "$DATA/usage"; mkdir -p "$DATA/usage"; out '{"ok":1}' ;;
+  sms)
+    json=$(content query --uri content://sms/inbox --projection _id:address:date:read:body --sort "date DESC" 2>/dev/null | $BB awk '
+      function q(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); gsub(/\t/, " ", s); gsub(/\r/, "", s); return s }
+      function flush() { if (cur == "") return; if (n < 100) {
+          i1 = index(cur, ", address="); i2 = index(cur, ", date="); i3 = index(cur, ", read="); i4 = index(cur, ", body=")
+          id = substr(cur, 1, i1 - 1); ad = substr(cur, i1 + 10, i2 - i1 - 10); dt = substr(cur, i2 + 7, i3 - i2 - 7); rdv = substr(cur, i3 + 7, i4 - i3 - 7); bd = substr(cur, i4 + 7)
+          printf "%s{\"id\":%d,\"from\":\"%s\",\"date\":%s,\"read\":%d,\"body\":\"%s\"}", (n ? "," : ""), id, q(ad), dt + 0, rdv + 0, q(bd); n++ } cur = "" }
+      /^Row: [0-9]+ _id=/ { flush(); cur = $0; sub(/^Row: [0-9]+ _id=/, "", cur); next }
+      { if (cur != "") cur = cur "\\n" $0 }
+      END { flush() }')
+    out "{\"ok\":1,\"msgs\":[$json]}" ;;
+  sms_del)
+    id=$(param id); case "$id" in ''|*[!0-9]*) fail "id?" ;; esac
+    content delete --uri "content://sms/$id" >/dev/null 2>&1; out '{"ok":1}' ;;
+  sms_read)
+    content update --uri content://sms/inbox --bind read:i:1 --where "read=0" >/dev/null 2>&1; out '{"ok":1}' ;;
+  acc_get)
+    cfg=$(acc -s 2>/dev/null); p=$(echo "$cfg" | $BB sed -n 's/^pause_capacity=\([0-9]*\).*/\1/p'); r=$(echo "$cfg" | $BB sed -n 's/^resume_capacity=\([0-9]*\).*/\1/p')
+    command -v acc >/dev/null && has=true || has=false
+    out "{\"ok\":1,\"has\":$has,\"pause\":${p:-0},\"resume\":${r:-0}}" ;;
+  acc_set)
+    p=$(param pause); r=$(param resume)
+    case "$p$r" in ''|*[!0-9]*) fail "angka?" ;; esac
+    [ "$p" -le 100 ] && [ "$r" -lt "$p" ] && [ "$r" -ge 5 ] || fail "Resume harus lebih kecil dari pause (5-100)"
+    acc -s pause_capacity="$p" resume_capacity="$r" >/dev/null 2>&1; out '{"ok":1}' ;;
+  reboot) bg "sleep 2; svc power reboot || reboot"; out '{"ok":1}' ;;
+  *) fail "unknown action" ;;
+esac

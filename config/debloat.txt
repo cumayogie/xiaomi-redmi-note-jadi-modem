@@ -1,0 +1,67 @@
+# Debloat HP Xiaomi/Redmi (MIUI global) untuk mode modem. Daftar dari Redmi Note 9, berlaku umum.
+# pm uninstall --user 0 (bisa dikembalikan: /sdcard/redmi-modem/restore-debloat.sh). Hapus baris yang mau disimpan.
+# Paket yang tidak ada dilewati. Chrome hanya dihapus kalau ada browser lain (Brave/Firefox/...).
+
+# Aplikasi partner / iklan
+com.amazon.appmanager
+com.amazon.mShop.android.shopping
+com.booking
+com.lazada.android
+com.facebook.katana
+com.facemoji.lite.xiaomi            # keyboard emoji beriklan (keyboard dipindah ke Gboard dulu)
+com.miui.android.fashiongallery
+com.duokan.phone.remotecontroller
+com.xiaomi.glgm
+cn.wps.moffice_eng
+cn.wps.xiaomi.abroad.lite
+com.linkedin.android
+
+# Iklan & ekstra Xiaomi
+com.miui.msa.global
+com.miui.hybrid
+com.miui.hybrid.accessory
+com.mi.globalminusscreen
+com.xiaomi.mipicks
+com.miui.player
+com.miui.cleaner
+com.mi.healthglobal
+com.miui.compass
+com.miui.fm
+com.xiaomi.midrop
+com.xiaomi.payment
+com.miui.miservice
+com.miui.calculator
+com.miui.notes
+com.android.soundrecorder
+com.miui.weather2
+com.android.thememanager
+com.miui.videoplayer
+
+# Telemetri & pelacakan
+com.facebook.system
+com.facebook.appmanager
+com.facebook.services
+com.miui.analytics
+com.miui.daemon
+com.xiaomi.joyose
+com.miui.yellowpage
+com.miui.bugreport
+com.xiaomi.barrage
+com.google.android.feedback
+com.google.android.gms.location.history
+com.google.mainline.telemetry
+
+# Ekstra Google & browser
+android.autoinstalls.config.Xiaomi.@CODENAME@   # pemasang aplikasi partner otomatis
+com.google.android.apps.googleassistant
+com.google.android.googlequicksearchbox
+com.google.android.apps.maps
+com.google.android.gm
+com.google.android.youtube
+com.google.android.apps.subscriptions.red
+com.google.android.apps.walletnfcrel
+com.google.android.apps.wellbeing
+com.google.android.marvin.talkback
+com.google.android.projection.gearhead
+com.mi.globalbrowser
+com.android.chrome
